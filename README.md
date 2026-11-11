@@ -46,7 +46,11 @@ The temporary classifier is recomputed in every episode by solving two regulariz
 
 The episode design relies on shared attributes between support and query signatures. In this experiment the A-only signatures are one-hot, so disjoint A support and query classes have no attribute overlap and the temporary readout gives zero query scores. B5 and B6 add multi-attribute signatures to the seen library and permit nonzero transfer signals in episodes with shared attributes.
 
-The closed-form compatibility model comes from Romera-Paredes and Torr. This project applies it to DB5 temporal EMG embeddings, combines it with episodic BiGRU training and finger-attribute supervision, and evaluates transfer to a defined set of held-out gestures. [ESZSL original paper](https://proceedings.mlr.press/v37/romera-paredes15.html)
+### Related methods
+
+- **Bertinetto et al. (ICLR 2019)** fit a differentiable ridge classifier on support examples and backpropagate the query loss through that fit to train a shared encoder. R2-D2 uses the same classes in support and query within an episode. Here the inner solve is ESZSL, and the shared BiGRU is trained on query gestures outside the episode's support classes. [*Meta-learning with differentiable closed-form solvers*, Fig. 1 and §3](https://www.robots.ox.ac.uk/~vgg/publications/2019/bertinetto19/bertinetto19.pdf)
+- **Verma et al. (AAAI 2020)** separate support and query classes within each episode to simulate zero-shot transfer during training. Their ZSML model uses class attributes to generate visual features. Here the encoder maps recorded query EMG to embeddings, and the readout scores them directly against candidate finger-attribute signatures. [*Meta-Learning for Generalized Zero-Shot Learning*, Fig. 1](https://www.cse.iitk.ac.in/users/piyush/papers/metazsl_aaai2020.pdf)
+- **Romera-Paredes and Torr (ICML 2015)** provide the closed-form ESZSL compatibility model used for the episode-specific and final readouts. This project combines that model with a temporal BiGRU and auxiliary finger-attribute supervision for NinaPro DB5. [*An embarrassingly simple approach to zero-shot learning*, §3.1, Eq. 5](https://proceedings.mlr.press/v37/romera-paredes15.pdf)
 
 ## Results and interpretation
 
