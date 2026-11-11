@@ -12,12 +12,12 @@ This experiment evaluates named gesture recognition from surface EMG within each
 4. **Select the final readout regularizers.** Encode the 12 complete seen validation repetitions with the inner-training encoder. For each γ and λ in {0.001, 0.01, 0.1, 1, 10, 100, 1000}, fit the readout on inner-training embeddings. Average class scores within each validation repetition and select the pair with the highest 12-class validation accuracy. For ties, prefer the pair with the smallest Manhattan distance to (0.01, 0.01) in log10 coordinates, then the ascending grid order.
 5. **Fit on all seen repetitions and score unseen gestures.** Refit preprocessing on all 72 seen repetitions and train the final encoder with the same fixed seed and configuration. The reported run reused an archived encoder fitted under this all-seen configuration. Fit the final 64 × 10 ESZSL matrix on all seen embeddings with the selected regularizers. For an unseen context, score the five candidate signatures with the embedding–readout–signature product. Average scores over each complete repetition and predict the largest mean score.
 
-Let $X$ contain the seen embeddings as columns, $Y$ the 0/1 one-hot seen labels, and $S$ the seen signature columns. The final readout and the score for candidate $c$ are
+Let $X$ contain the seen embeddings as columns, $Y$ the 0/1 one-hot seen labels, and $S$ the seen signature columns. The final readout is $V$, and $f(z,c)$ is the score for embedding $z$ and candidate gesture $c$.
 
 $$
 V = (XX^\top+\gamma I)^{-1}XY S^\top(SS^\top+\lambda I)^{-1},
 \qquad
-\operatorname{score}(z,c)=z^\top V s_c .
+f(z,c)=z^\top V s_c .
 $$
 
 The ten attributes are separate flexion and extension coordinates for each finger. The five-letter strings below list the assigned state in index, middle, ring, little and thumb order. For the final readout, cosine similarities among the **known 17-class signature catalog** define the neighbors for 0.05 semantic smoothing. The catalog includes the five test-class signatures. Revised DB5 annotations define the test repetition boundaries and scoring labels. The classifier scores each EMG context using the fitted readout and the fixed candidate signatures.
