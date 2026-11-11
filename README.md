@@ -4,6 +4,8 @@ This experiment evaluates named gesture recognition from surface EMG within each
 
 ## Pipeline
 
+![Meta-Temporal ESZSL pipeline from seen EMG split to unseen gesture prediction](assets/pipeline.png)
+
 1. **Assign repetitions.** The seen library is A1–A8, A11, A12, B5 and B6. For each participant, draw one repetition number using a seed-42-derived random stream and hold out that complete repetition for every seen class. The inner training set contains 60 repetitions and validation contains 12. The test panel contains six repetitions each of B1, B2, B3, B4 and B7, for 30 per participant.
 2. **Build temporal EMG inputs.** Estimate the 16 channel offsets on training segments. Subtract the offsets, rectify the signal and apply a second-order 5 Hz Butterworth low-pass filter with forward–backward filtering separately to each contiguous segment. Extract 25 features per channel in 400 ms windows spaced 100 ms apart. Group seven consecutive 400-dimensional feature vectors into a 1 s context. Standardize the features with statistics estimated from training contexts.
 3. **Train the encoder for transfer across gestures.** Use a BiGRU to represent each 1 s EMG context. Train it through an ESZSL classifier fitted on support classes and scored on disjoint query classes within the seen library. An auxiliary finger-attribute objective gives the embedding an additional supervision signal. [Encoder training details](#why-train-the-encoder-episodically)
