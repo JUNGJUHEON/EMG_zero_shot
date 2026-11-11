@@ -1,382 +1,88 @@
-# Pose-Assisted Unseen-Gesture Recognition on NinaPro DB5
+# Meta-Temporal ESZSL for Unseen Hand Gestures on NinaPro DB5
 
-**Can a limited library of hand movements support recognition of gestures that
-were never labeled in a target user's calibration data?**
-
-An independent undergraduate research project by **Ju Heon Jung**, investigating
-generalization between movement sets using paired surface electromyography
-(sEMG) and glove measurements. Calibration uses 12 isolated finger movements and
-two coordinated movements, finger spreading and fist closure. Evaluation uses
-five other gestures.
-
-The central design separates two questions: **which EMG trials belong together,
-and what movement does each group represent?** EMG features supply grouping
-information; an EMG-to-pose regression and other-participant pose prototypes
-supply movement identities. This makes the distinction between signal
-separability and meaningful cross-modal correspondence explicit.
-
-**Observed endpoint:** 262/300 trials correct; mean participant balanced accuracy
-**87.33%**, across ten DB5 participants. This is a **retrospective internal,
-full-batch transductive result**, with known class counts and pose side information,
-not an untouched-subject or online recognition benchmark.
-
-[Research logic](#research-logic) · [Protocol](#study-at-a-glance) ·
-[Method](#pipeline) · [Results](#internal-development-results) ·
-[Verification](#verification) · [Open questions](#what-remains-to-be-tested)
-
-## Research logic
-
-A classifier trained only to output the calibration labels cannot directly name
-an excluded class. A pose descriptor offers a different target: the model can
-predict continuous hand-state features even when the gesture label was absent
-from calibration. But the existence of a pose prediction does not guarantee that
-it transfers correctly. The pipeline therefore keeps representation, grouping,
-and naming as inspectable operations.
-
-| Research question | Design choice | What the evidence can establish |
-|---|---|---|
-| Can the task require transfer rather than recall of registered gesture labels? | Exclude all target B1/B2/B3/B4/B7 examples from fitting; retain A1-A12+B5/B6. | A movement-disjoint target calibration task, conditional on the permitted pose references. |
-| How can an excluded gesture acquire a name? | Regress EMG onto continuous glove summaries; compare predictions with other-nine class prototypes. | A specified cross-modal inference route whose predictions and assignments can be inspected separately. |
-| Can grouping be distinguished from assigning meaning? | Construct anonymous EMG/pose clusters before one-to-one semantic assignment. | Two distinct, inspectable failure locations; classification alone does not prove correct pose recovery. |
-| How can settings be chosen without using the final query labels during execution? | Whole-class A holdouts, a B5/B6 guard, and a fixed candidate-selection rule. | Label separation in the final selection/prediction run, not freedom from earlier development exposure. |
-| Can the reported result be checked? | Save selections and predictions before scoring; use hashes and a separate replay verifier. | Integrity and numerical reproducibility of the stored run, not external validation. |
-
-The implementation uses handcrafted features, weighted RidgeCV, balanced
-clustering, and Hungarian assignment. It is **not the EMBridge MAE/Q-Former
-architecture**. A transparent regression baseline remains useful here because
-each stage has a defined input, objective, and failure mode.
-
-## Study at a glance
-
-| Item | Setting |
-|---|---|
-| Dataset | NinaPro DB5 only |
-| Participants | `s1`-`s10`, each used once as the target |
-| Target calibration | `A1`-`A12` and `B5`/`B6`, EMG and glove permitted |
-| Unseen target query | `B1`, `B2`, `B3`, `B4`, `B7`; target EMG only at inference |
-| Semantic reference | Pose prototypes from the other nine DB5 participants |
-| Query batch | 30 trials: five known catalog classes, six trials per class |
-| Evaluation mode | Closed-catalog, full-batch, exact-capacity, transductive |
-| Primary metric | Mean subject-level trial balanced accuracy |
-| Explicit exclusions | DB1, Exercise C, B8, and B9-B17 |
-
-The calibration library can be called **Basic14**: 12 isolated movements plus
-two coordinated movements. B5/B6 remain Exercise-B movements in the dataset;
-they are not relabeled as isolated Exercise-A movements. **Complex5** denotes
-the five evaluation gestures, not a measured physiological complexity scale.
-
-![Symmetric target calibration, selection, and evaluation boundary](assets/study_design.png)
-
-For each target fold, the current target is excluded from the semantic donor bank.
-The other nine participants provide pose descriptors for the evaluated classes.
-The target provides paired EMG/glove during calibration, but **query inference
-does not use that target's query glove or gesture labels**. Query labels are
-joined only after predictions have been saved and hash-locked; query glove is
-not required to score gesture recognition.
-
-For example, when s4 is the target, its A1-A12+B5/B6 pairs fit the bridge, and
-s1-s3 plus s5-s10 supply the pose reference bank. The same role assignment is
-applied to every participant. This is leave-one-participant-out **for the donor
-bank**, not a model trained without any target-person calibration.
-
-## Gesture protocol
-
-The movement names follow the NinaPro movement taxonomy.
-
-<details>
-<summary>Movement-by-movement calibration and evaluation inventory</summary>
-
-### Calibration movements
-
-| ID | Movement | ID | Movement |
-|---|---|---|---|
-| A1 | Index-finger flexion | A2 | Index-finger extension |
-| A3 | Middle-finger flexion | A4 | Middle-finger extension |
-| A5 | Ring-finger flexion | A6 | Ring-finger extension |
-| A7 | Little-finger flexion | A8 | Little-finger extension |
-| A9 | Thumb adduction | A10 | Thumb abduction |
-| A11 | Thumb flexion | A12 | Thumb extension |
-| B5 | Abduction of all fingers | B6 | Fingers flexed together in a fist |
-
-### Unseen evaluation movements
-
-| ID | Movement |
-|---|---|
-| B1 | Thumb up |
-| B2 | Index and middle fingers extended; other fingers flexed |
-| B3 | Ring and little fingers flexed; other fingers extended |
-| B4 | Thumb opposition to the base of the little finger |
-| B7 | Pointing with the index finger |
-
-This A-to-B split is an operational semantic design. It should not be interpreted
-as a universal physiological ordering in which every Exercise-B movement is more
-complex than every Exercise-A movement.
-
-</details>
+This experiment evaluates named gesture recognition from surface EMG within each participant. The model learns from 12 seen gestures and scores five held-out gestures using their predefined finger-attribute signatures. With whole-repetition validation, the model correctly classified **170 of 300 held-out repetitions (56.67%)** across ten DB5 participants.
 
 ## Pipeline
 
-![Target-A stability-selected transductive pipeline](assets/pipeline.png)
+1. **Assign repetitions.** The seen library is A1–A8, A11, A12, B5 and B6. For each participant, draw one repetition number using a seed-42-derived random stream and hold out that complete repetition for every seen class. The inner training set contains 60 repetitions and validation contains 12. The test panel contains six repetitions each of B1, B2, B3, B4 and B7, for 30 per participant.
+2. **Build temporal EMG inputs.** Estimate the 16 channel offsets on training segments. Subtract the offsets, rectify the signal and apply a second-order 5 Hz Butterworth low-pass filter with forward–backward filtering separately to each contiguous segment. Extract 25 features per channel in 400 ms windows spaced 100 ms apart. Group seven consecutive 400-dimensional feature vectors into a 1 s context. Standardize the features with statistics estimated from training contexts.
+3. **Train the encoder for transfer across gestures.** Use a BiGRU to represent each 1 s EMG context. Train it through an ESZSL classifier fitted on support classes and scored on disjoint query classes within the seen library. An auxiliary finger-attribute objective gives the embedding an additional supervision signal. [Encoder training details](#why-train-the-encoder-episodically)
+4. **Select the final readout regularizers.** Encode the 12 complete seen validation repetitions with the inner-training encoder. For each γ and λ in {0.001, 0.01, 0.1, 1, 10, 100, 1000}, fit the readout on inner-training embeddings. Average class scores within each validation repetition and select the pair with the highest 12-class validation accuracy. For ties, prefer the pair with the smallest Manhattan distance to (0.01, 0.01) in log10 coordinates, then the ascending grid order.
+5. **Fit on all seen repetitions and score unseen gestures.** Refit preprocessing on all 72 seen repetitions and train the final encoder with the same fixed seed and configuration. The reported run reused an archived encoder fitted under this all-seen configuration. Fit the final 64 × 10 ESZSL matrix on all seen embeddings with the selected regularizers. For an unseen context, score the five candidate signatures with the embedding–readout–signature product. Average scores over each complete repetition and predict the largest mean score.
 
-1. **Windowing and features.** Each trial is represented with non-overlapping
-   400-sample windows. The input contains 16 EMG channels and 22 glove channels.
-   The pipeline extracts 128 handcrafted EMG features and a 66-dimensional pose
-   summary.
-2. **EMG-to-pose bridge.** Group-balanced scaling and RidgeCV map calibration EMG
-   features to pose features.
-3. **Candidate family.** The fixed 27-candidate grid combines three EMG views
-   (`MAV16`, `amplitude64`, `all128`), three predicted-pose weights (`0`,
-   `0.25`, `1`), and three within-cluster naming aggregations (mean, median,
-   trimmed mean).
-4. **Legal target-specific selection.** Twelve whole-class Exercise-A holdout
-   episodes score each candidate using `mean BA - 0.5 x SD`. Alternatives must be
-   non-inferior on mean A performance, pass the B5/B6 guard, and improve the
-   stability score. No B1/B2/B3/B4/B7 target label is used in this step.
-5. **Exact-capacity clustering.** The complete 30-trial query batch is partitioned
-   into five anonymous clusters with six trials per cluster using deterministic
-   balanced clustering.
-6. **Semantic naming.** Cluster-level predicted-pose similarities are compared
-   with other-nine pose prototypes. Hungarian assignment maps the five anonymous
-   clusters one-to-one to B1/B2/B3/B4/B7.
-7. **Sealed evaluation.** Candidate choices, model state, and predictions are
-   hashed before target truth is loaded. Evaluation is then independently replayed.
-
-### What each representation contains
-
-The 128D EMG vector contains eight summaries per channel: mean absolute value,
-root mean square, standard deviation, peak-to-peak range, waveform length,
-zero-crossing rate, slope-sign-change rate, and normalized waveform length.
-The 66D glove vector contains the mean, standard deviation, and end-minus-start
-change of each of 22 sensors. These are sensor-space pose summaries, **not
-calibrated anatomical angles or full trajectories**.
-
-All final Ridge models take 128 EMG features, even when clustering uses the
-16D MAV view. Window weights equalize the total contribution of each calibration
-trial. With standardized calibration features and pose targets, the objective is
+Let $X$ contain the seen embeddings as columns, $Y$ the 0/1 one-hot seen labels, and $S$ the seen signature columns. The final readout and the score for candidate $c$ are
 
 $$
-\min_{B,b}\;\sum_i w_i\|\widetilde y_i-B^T\widetilde x_i-b\|_2^2
-+\alpha\|B\|_F^2.
+V = (XX^\top+\gamma I)^{-1}XY S^\top(SS^\top+\lambda I)^{-1},
+\qquad
+\operatorname{score}(z,c)=z^\top V s_c .
 $$
 
-RidgeCV selects the regularization strength. Predicted pose is returned to sensor
-units, then standardized against target A calibration statistics for semantic
-comparison. Donor poses are standardized against each donor's own A statistics
-before averaging within trials, across repetitions, and across the other nine
-participants.
+The ten attributes are separate flexion and extension coordinates for each finger. The five-letter strings below list the assigned state in index, middle, ring, little and thumb order. For the final readout, cosine similarities among the **known 17-class signature catalog** define the neighbors for 0.05 semantic smoothing. The catalog includes the five test-class signatures. Revised DB5 annotations define the test repetition boundaries and scoring labels. The classifier scores each EMG context using the fitted readout and the fixed candidate signatures.
 
-### Why grouping and naming are different
-
-For each trial, average its windows and then normalize the EMG view and predicted
-pose to unit length, giving $e_t$ and $v_t$. The clustering representation is
-
-$$
-h_t=\frac{[e_t;\sqrt{\lambda}\,v_t]}{\sqrt{1+\lambda}},
-\qquad\lambda\in\{0,0.25,1\}.
-$$
-
-The algorithm minimizes within-cluster squared distances while assigning exactly
-six of the 30 trials to each of five clusters. Multiple deterministic starts are
-used; this is not a guarantee of the global clustering optimum.
-
-For naming, compute cosine similarities between each trial's predicted pose and
-each class prototype, then aggregate scores within each cluster. If $S_{jc}$ is
-the resulting score for cluster $j$ and class $c$, naming solves
-
-$$
-\pi^*=\arg\max_{\pi\in\mathcal S_5}\sum_{j=1}^{5}S_{j,\pi(j)}.
-$$
-
-The Hungarian algorithm finds this one-to-one assignment. A cluster numbered
-`0` has no inherent connection to `B1`. **Even when the pose clustering weight is
-zero, naming still uses predicted pose and donor pose prototypes.**
-
-### Selection and its boundaries
-
-Candidate selection uses 12 A-class holdout episodes, not random windows from
-the same gesture. An alternative must retain mean A BA within 0.005 of its stored
-default, achieve B5/B6 proxy BA of at least 0.80, and improve
-`mean A BA - 0.5 x SD` by at least 0.02. Otherwise the default remains.
-
-A previously fixed assignment-margin gate selects between full 66D and dynamic
-44D pose naming. The dynamic view omits the 22 mean features. Stored defaults and
-participant-specific gates are inherited from earlier development; the final
-selector is not a complete de novo selection procedure for an untouched person.
-See the [selection protocol](code/STEP56_DB5_TARGET_A_STABILITY_PROTOCOL.md) and
-[gate implementation](code/step52_db5_margin_gate.py).
-
-## Internal development results
-
-The frozen run contained 300 target trials in total. Mean trial-level balanced
-accuracy and macro F1 were both **0.8733**. Mean window-level balanced accuracy was
-**0.8730**. Six of ten target subjects had all 30 trials classified correctly.
-
-| Target | Trial BA | Target | Trial BA |
-|---|---:|---|---:|
-| s1 | 0.6000 | s6 | 0.6000 |
-| s2 | 1.0000 | s7 | 1.0000 |
-| s3 | 1.0000 | s8 | 1.0000 |
-| s4 | 0.8667 | s9 | 0.6667 |
-| s5 | 1.0000 | s10 | 1.0000 |
-| **Mean** | **0.8733** | **Range** | **0.6000-1.0000** |
-
-![Balanced accuracy for each target subject](assets/subject_performance.png)
-
-### Class-level outcomes
-
-| True class | Correct / 60 | Recall | Main residual confusions |
-|---|---:|---:|---|
-| B1 | 60 | 1.0000 | None |
-| B2 | 47 | 0.7833 | B3: 7, B4: 5, B7: 1 |
-| B3 | 47 | 0.7833 | B2: 7, B7: 6 |
-| B4 | 55 | 0.9167 | B2: 5 |
-| B7 | 53 | 0.8833 | B3: 6, B2: 1 |
-
-![Pooled confusion matrix and per-target class outcomes](assets/confusion_and_class_outcomes.png)
-
-### Reading the result rather than only the average
-
-- **Performance is heterogeneous.** Six participants have 30/30 correct trials,
-  while s1 and s6 have 18/30. The mean is not a guarantee for a new user.
-- **Errors are structured.** B1 has 60/60 correct trials; B2/B3 each have 47/60.
-  A wrong cluster name can produce several correlated errors at once.
-- **BA and macro F1 coincide here by construction.** Both true and predicted
-  class counts are six per participant, so per-class precision equals recall.
-  Their agreement is not a second independent finding.
-- **388 windows are not 388 independent decisions.** Each window inherits its
-  trial's prediction. The trial endpoint is primary; window BA is secondary.
-
-The result supports the feasibility of this specified cluster-and-name procedure.
-It does not establish that the predicted pose is anatomically accurate or that
-the batch priors are unnecessary.
-
-## Research practices visible in the code
-
-| Practice | Inspectable implementation |
-|---|---|
-| Explicit class and subject access rules | [Target-A selection protocol](code/STEP56_DB5_TARGET_A_STABILITY_PROTOCOL.md), [symmetric donor construction](code/step42c_symmetric_reference.py) |
-| Transparent signal-to-pose objective | [Group-balanced weights and Ridge fitting](code/step42b0_graded_primitive.py) |
-| Separate grouping and semantic assignment | [Balanced clustering](code/step42c_balanced_transductive.py), [naming aggregation](code/step48_db5_stable_naming.py) |
-| A selector that can retain its default | [Selection rule](code/step56_db5_target_a_stability.py), [guard and stability tests](tests/test_step56_db5_target_a_stability.py) |
-| Prediction before label access | [Prediction runner](code/run_step56_db5_target_a_stability_phase2_predict.py), [separate evaluator](code/evaluate_step56_db5_target_a_stability.py) |
-| A result that can be audited separately from training | [Replay verifier](code/verify_step56_db5_target_a_stability.py), [capacity and determinism tests](tests/test_step42c_balanced_transductive.py) |
-
-These checks make a computational claim inspectable. They do not turn repeated
-development on one dataset into a prospective study.
-
-## What remains to be tested
-
-| Next question | Discriminating test | Why it matters |
+| Gesture | Role | Assigned signature |
 |---|---|---|
-| Does the pose correspondence carry gesture information beyond grouping? | Freeze all choices, then compare intact correspondence with pairing- and semantic-permutation controls on an untouched evaluation. | Separates meaningful alignment from a convenient partition plus assignment prior. |
-| How much does exact class balance contribute? | Evaluate the same frozen method against count-unconstrained and unequal-frequency conditions. | Separates signal evidence from batch side information. |
-| Does the method transfer to a new acquisition? | Fix defaults, gates, and selection rules before acquiring another session or cohort. | Tests generalization beyond the development participants and recordings. |
-| What information does the shared pose space preserve? | Measure pose recovery, cross-condition decoding, and nuisance sensitivity separately from gesture BA. | A representation useful for naming need not preserve all aspects of the underlying signal. |
+| B5 | Seen | EEEEF |
+| B6 | Seen | FFFFE |
+| B1 | Test | FFFFF |
+| B2 | Test | EEFFE |
+| B3 | Test | EEFFF |
+| B4 | Test | EEEEE |
+| B7 | Test | EFFFE |
 
-These are tests needed to extend the claim, **not completed validations of this
-released endpoint**. Later trajectory/composition experiments in the research
-workspace are separate branches and are not pooled with this repository's 87.33%
-result.
+These strings are the experiment's fixed class descriptors. The ESZSL readout follows the closed-form formulation in Romera-Paredes and Torr (2015). The original paper selects regularizers with held-out training classes. This experiment holds out complete **repetitions within the seen classes**. [ESZSL original paper](https://proceedings.mlr.press/v37/romera-paredes15.html)
 
-## Repository layout
+## Why train the encoder episodically?
 
-```text
-.
-|-- assets/                 # README figures derived from the locked evaluation
-|-- code/                   # Selection, prediction, evaluation, and verification
-|-- tests/                  # Dataset-free unit tests for core pipeline behavior
-|-- environment.yml         # Recorded Conda dependencies
-`-- README.md
-```
+The encoder needs to retain EMG information that can help score a gesture specified by its finger attributes, even when that gesture supplies no examples to the classifier being fitted. The episode design brings that transfer problem into training. The BiGRU uses the order of the seven EMG windows to form one 64-dimensional representation of the context. The classifier then tests whether that representation works across gestures.
 
-The numbered protocol and module names are retained as provenance identifiers from
-the original research workspace. They record research chronology and do not imply
-that every earlier exploratory experiment is part of this repository.
+Each episode draws eight support classes and four disjoint query classes from the 12 seen classes, with 24 contexts per class. The same encoder maps both sets to embeddings. Fit a temporary ESZSL matrix on the L2-normalized support embeddings and their raw class signatures. Use that matrix to score the query embeddings against the four query signatures. The query EMG and labels contribute to the encoder update, while the temporary ESZSL fit uses only support examples. All 12 classes come from the seen training library. The held-out seen repetitions used for regularizer selection and the five final test gestures have separate roles.
 
-## Installation
+The encoder receives two learning signals. **Query classification cross-entropy** rewards embeddings that remain useful when the readout moves from the support gestures to different gestures described by their signatures. Gradients flow through the ESZSL solve, so the objective shapes the embeddings used to fit the readout as well as the embeddings it scores. **Binary cross-entropy on the ten finger attributes**, averaged across support and query and weighted by 0.25, encourages the embedding to retain information about the assigned flexion and extension coordinates. These targets come from the gesture signature table. The final prediction uses ESZSL scores from the embedding and candidate signatures.
 
-```bash
-conda env create -f environment.yml
-conda activate ninapro-db5-unseen
-export PYTHONPATH="$PWD/code"
-```
+The temporary classifier is recomputed in every episode by solving two regularized linear systems. This makes it possible to adapt the readout to a small support set and backpropagate the query loss through the fit. The two-layer bidirectional GRU uses 256 hidden units per direction and zero dropout. Training runs for 300 episodes with Adam, a learning rate of 0.001 and weight decay of 0.0001. The episode readout uses fixed $\gamma=\lambda=0.01$. The 49-pair validation grid applies to the final ESZSL readout.
 
-The project was developed with Python 3.12.8. Exact package versions are recorded
-in `environment.yml`.
+The episode design relies on shared attributes between support and query signatures. In this experiment the A-only signatures are one-hot, so disjoint A support and query classes have no attribute overlap and the temporary readout gives zero query scores. B5 and B6 add multi-attribute signatures to the seen library and permit nonzero transfer signals in episodes with shared attributes.
 
-## Dataset setup
+The closed-form compatibility model comes from Romera-Paredes and Torr. This project applies it to DB5 temporal EMG embeddings, combines it with episodic BiGRU training and finger-attribute supervision, and evaluates transfer to a defined set of held-out gestures. [ESZSL original paper](https://proceedings.mlr.press/v37/romera-paredes15.html)
 
-NinaPro DB5 is not redistributed here. Obtain it from the
-[official NinaPro DB5 data record](https://doi.org/10.5281/zenodo.1000116) and
-comply with its license and terms. Raw `.mat` files, derived `.npz` caches,
-evaluation labels, and full experiment artifacts must remain outside Git.
+## Results and interpretation
 
-The code resolves the research workspace through `NINAPRO_CAPSTONE_ROOT`:
+![Confusion matrix for Meta-Temporal ESZSL with whole-repetition validation](assets/confusion_matrix.png)
 
-```bash
-export NINAPRO_CAPSTONE_ROOT=/absolute/path/to/Capstone
-```
+Each actual class has 60 test repetitions across ten participants. Mean participant accuracy equals pooled accuracy in this run because each participant contributes 30 repetitions. Participant accuracies range from **23.33% (7/30)** to **90.00% (27/30)**.
 
-If the variable is not set, the repository uses `local_workspace/`, which is
-ignored by Git. A complete replay requires the prepared legal DB5 caches and locked
-parent artifacts referenced by the protocol modules; the raw dataset alone is not
-sufficient.
+| Actual class | Correct / total | Recall | Most frequent incorrect prediction |
+|---|---:|---:|---|
+| B1 | 32/60 | 53.33% | B4, 12/60 |
+| B2 | 30/60 | 50.00% | B7, 11/60 |
+| B3 | 28/60 | 46.67% | B7, 18/60 |
+| B4 | 50/60 | 83.33% | B3, 9/60 |
+| B7 | 30/60 | 50.00% | B4, 14/60 |
 
-## Verification
+B4 has the highest recall and also attracts predictions from other classes. The model predicts B4 85 times, of which 50 are correct, for **58.82% precision**. The largest directed confusion is **B3 → B7 (18/60)**. The opposite cell, **B7 → B3**, contains zero repetitions.
 
-The included unit tests do not require NinaPro data:
+Seen validation correctly classified 115 of 120 repetitions (95.83%). Each participant had between 8 and 25 grid pairs tied for the highest validation accuracy. The tie rule selected **γ = λ = 0.01 in all ten cases**. All 300 final predictions matched the fixed-regularizer run. The observed test performance therefore gives the same evidence as the fixed-regularizer configuration on this panel.
+
+This is a retrospective within-participant result on one historically examined DB5 panel and one seed. It evaluates held-out gesture identities using a known candidate catalog and complete presegmented repetitions. The preprocessing and bidirectional encoder use temporal context within each repetition. Generalization to new participants, new sessions or online recognition requires separate evaluation.
+
+## Next step
+
+Test a learned neural compatibility function $g_\theta(z,s_c)$ in place of the closed-form ESZSL readout. It would score an EMG embedding and a candidate's attribute signature together, allowing the same learned scorer to accept a held-out gesture signature. Compare it with the closed-form readout under the same seen data, whole-repetition validation and unseen test protocol. This comparison would measure whether a learned nonlinear scorer improves transfer over the current bilinear compatibility model.
+
+## Data
+
+Obtain NinaPro DB5 from the dataset provider under its distribution terms. This README presents aggregate evaluation counts. [NinaPro DB5 data record](https://doi.org/10.5281/zenodo.1000116)
+
+## Reproduce locally
+
+Use Python 3.12. The runner starts from the original DB5 MAT files. Put each subject's recordings under a directory named `s1` through `s10`, using the filenames distributed with DB5. For example, the first subject has `s1/S1_E1_A1.mat` and `s1/S1_E2_A1.mat`. Use a new output directory for each run.
 
 ```bash
-PYTHONPATH=code python -m unittest discover -s tests -v
+python -m pip install -r requirements.txt
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2
+python code/run_meta_eszsl.py fit --data-root /path/to/DB5 --output results/whole_repetition --workers 3
+python code/run_meta_eszsl.py evaluate --data-root /path/to/DB5 --output results/whole_repetition
 ```
 
-With the legal caches and parent artifacts available, run the frozen sequence:
-
-```bash
-PYTHONPATH=code python code/run_step56_db5_target_a_stability_phase1.py
-PYTHONPATH=code python code/run_step56_db5_target_a_stability_phase2_predict.py
-PYTHONPATH=code python code/evaluate_step56_db5_target_a_stability.py
-PYTHONPATH=code python code/verify_step56_db5_target_a_stability.py
-```
-
-Each command refuses to overwrite an existing run directory. Use `--run-name` for
-a separate replay. If Phase 1 uses a non-default run name, pass its output path to
-Phase 2 with `--phase1`.
-
-## Important limitations
-
-- The ten DB5 participants were all part of the broader method-development process;
-  the reported value is internal development performance.
-- The method assumes a closed five-class catalog, the complete query batch, and
-  exactly six trials per class. This is stronger side information than online,
-  inductive, or open-set recognition.
-- Query inference uses target EMG only, but calibration requires target A1-A12 and
-  B5/B6 glove data, and semantic naming requires evaluated-class glove prototypes
-  from the other nine participants.
-- The primary endpoint concerns one dataset, one acquisition setup, and intact
-  participants. It does not establish performance for new subjects, sessions,
-  devices, electrode shifts, amputee users, unequal class frequencies, real-time
-  latency, or open-set rejection.
-- Subject folds share overlapping nine-person donor banks, so the ten outcomes are
-  not independent population samples.
-
-## Data and release policy
-
-Do not commit NinaPro subject data, raw or derived signals, query labels, result
-manifests, model artifacts, or local paths. This repository intentionally contains
-only source code, focused tests, protocol documents, and aggregate README figures.
-
-No software license has been added to this repository. Unless a license is added,
-the source remains available for inspection but is not granted an open-source reuse
-license. NinaPro data remain governed by their own distribution terms.
-
-## References
-
-- Pizzolato S, et al. *Comparison of six electromyography acquisition setups on
-  hand movement classification tasks*. PLOS ONE, 2017.
-  [doi:10.1371/journal.pone.0186132](https://doi.org/10.1371/journal.pone.0186132)
-- Atzori M, et al. *Electromyography data for non-invasive naturally-controlled
-  robotic hand prostheses*. Scientific Data, 2014.
-  [doi:10.1038/sdata.2014.53](https://doi.org/10.1038/sdata.2014.53)
-- Malinen MI, Franti P. *Balanced K-means for clustering*, 2014.
-  [doi:10.1007/978-3-662-44415-3_4](https://doi.org/10.1007/978-3-662-44415-3_4)
+The fit command saves the seen-only validation grid and final fitted model for each participant. The evaluate command verifies the saved fits and file hashes before scoring the five held-out classes. It writes aggregate accuracy, per-participant metrics and per-trial predictions to the local run directory. The reported run used Python 3.12, PyTorch 2.5.1 and CPU execution.

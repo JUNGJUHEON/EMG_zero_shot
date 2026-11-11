@@ -19,3 +19,6 @@ artifacts/
 *.joblib
 *.csv
 *.log
+*.pt
+*.pth
+*.ckpt
